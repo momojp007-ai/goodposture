@@ -218,7 +218,24 @@
     object-fit: cover;
     display: block;
   }
-  .overlay img.now { opacity: 0.5; }
+  .overlay canvas.lines {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+    /* 밝은 배경에서도 흰 선이 보이게 어두운 테두리를 둘러요 */
+    filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9)) drop-shadow(0 0 1px rgba(0, 0, 0, 0.6));
+  }
+  .line-control { margin-top: 14px; }
+  .line-control label { display: block; font-weight: 600; margin-bottom: 6px; }
+  .line-control input[type=range] { width: 100%; height: 48px; accent-color: var(--green); }
+  .line-control .range-ends {
+    display: flex;
+    justify-content: space-between;
+    color: var(--muted);
+  }
   .overlay-legend {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -503,12 +520,17 @@
     <div class="card">
       <h2>바른 자세와 겹쳐 보기</h2>
       <div class="overlay">
-        <img class="base" id="ov-base" alt="기준 사진 (바른 자세)">
-        <img class="now" id="ov-now" alt="방금 찍은 사진 (반투명)">
+        <img class="now" id="ov-now" alt="방금 찍은 사진">
+        <canvas class="lines" id="ov-lines" aria-label="바른 자세 윤곽선"></canvas>
       </div>
       <div class="overlay-legend">
-        <span>선명한 쪽: 바른 자세</span>
-        <span>흐린 쪽: 지금 자세</span>
+        <span>흰 선: 바른 자세</span>
+        <span>사진: 지금 자세</span>
+      </div>
+      <div class="line-control">
+        <label for="line-level">흰 선 양</label>
+        <input type="range" id="line-level" min="1" max="5" step="1" value="3">
+        <div class="range-ends"><span>적게</span><span>많게</span></div>
       </div>
     </div>
 
@@ -990,8 +1012,8 @@
       return;
     }
     pendingShot = { photo: photo, side: currentSide };
-    document.getElementById('ov-base').src = base.photo;
     document.getElementById('ov-now').src = photo;
+    drawOutline(base.photo);
     resetAfterScreen();
     setTimeout(function () {
       resetJudgement();
@@ -1061,6 +1083,111 @@
     recSaved.textContent = '오늘 사진은 그대로 두었어요.';
     recSaved.classList.remove('hidden');
   });
+
+  // ===== 바른 자세 사진의 윤곽을 흰 선으로 =====
+  // 기준 사진에서 밝기가 크게 바뀌는 곳(몸의 테두리 등)을 찾아 흰 선으로 그려요.
+  var outlineCache = { src: null, w: 0, h: 0, mag: null, sorted: null };
+  var lineCanvas = document.getElementById('ov-lines');
+  var lineLevel = document.getElementById('line-level');
+  var LEVEL_KEEP = [0, 0.03, 0.05, 0.08, 0.12, 0.17]; // 단계별로 남길 선의 비율
+
+  function computeEdges(img) {
+    var w = img.naturalWidth, h = img.naturalHeight;
+    var c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    var ctx = c.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    var px = ctx.getImageData(0, 0, w, h).data;
+    var n = w * h, gray = new Float32Array(n), i, x, y;
+    for (i = 0; i < n; i++) {
+      gray[i] = px[i * 4] * 0.299 + px[i * 4 + 1] * 0.587 + px[i * 4 + 2] * 0.114;
+    }
+    // 잔무늬를 줄이려고 살짝 흐리게 해요 (가로 → 세로 두 번)
+    var r = 4, tmp = new Float32Array(n), blur = new Float32Array(n), sum, k;
+    for (y = 0; y < h; y++) {
+      for (x = 0; x < w; x++) {
+        sum = 0; k = 0;
+        for (var dx = -r; dx <= r; dx++) {
+          var xx = x + dx; if (xx < 0 || xx >= w) continue;
+          sum += gray[y * w + xx]; k++;
+        }
+        tmp[y * w + x] = sum / k;
+      }
+    }
+    for (y = 0; y < h; y++) {
+      for (x = 0; x < w; x++) {
+        sum = 0; k = 0;
+        for (var dy = -r; dy <= r; dy++) {
+          var yy = y + dy; if (yy < 0 || yy >= h) continue;
+          sum += tmp[yy * w + x]; k++;
+        }
+        blur[y * w + x] = sum / k;
+      }
+    }
+    // 밝기 변화가 큰 곳 찾기
+    var mag = new Float32Array(n);
+    for (y = 1; y < h - 1; y++) {
+      for (x = 1; x < w - 1; x++) {
+        var p = y * w + x;
+        var gx = -blur[p - w - 1] - 2 * blur[p - 1] - blur[p + w - 1] + blur[p - w + 1] + 2 * blur[p + 1] + blur[p + w + 1];
+        var gy = -blur[p - w - 1] - 2 * blur[p - w] - blur[p - w + 1] + blur[p + w - 1] + 2 * blur[p + w] + blur[p + w + 1];
+        mag[p] = Math.sqrt(gx * gx + gy * gy);
+      }
+    }
+    var sorted = Float32Array.from(mag).sort();
+    return { w: w, h: h, mag: mag, sorted: sorted };
+  }
+
+  function paintOutline() {
+    var e = outlineCache;
+    if (!e.mag) return;
+    var keep = LEVEL_KEEP[Number(lineLevel.value) || 3];
+    var limit = e.sorted[Math.floor(e.sorted.length * (1 - keep))] || 1;
+    var w = e.w, h = e.h, mag = e.mag;
+    lineCanvas.width = w; lineCanvas.height = h;
+    var ctx = lineCanvas.getContext('2d');
+    var out = ctx.createImageData(w, h), d = out.data;
+    var n = w * h, seen = new Uint8Array(n), stack = new Int32Array(n), comp = new Int32Array(n);
+    // 짧게 끊긴 선(벽 얼룩, 옷 무늬 같은 잔선)은 지우고 길게 이어진 선만 남겨요.
+    var minSize = Math.max(120, Math.floor(n * 0.0006));
+    for (var start = 0; start < n; start++) {
+      if (seen[start] || mag[start] < limit) continue;
+      var top = 0, cnt = 0;
+      stack[top++] = start; seen[start] = 1;
+      while (top > 0) {
+        var p = stack[--top];
+        comp[cnt++] = p;
+        var px = p % w, py = (p - px) / w;
+        for (var oy = -1; oy <= 1; oy++) {
+          var ny = py + oy; if (ny < 0 || ny >= h) continue;
+          for (var ox = -1; ox <= 1; ox++) {
+            var nx = px + ox; if (nx < 0 || nx >= w) continue;
+            var q = ny * w + nx;
+            if (!seen[q] && mag[q] >= limit) { seen[q] = 1; stack[top++] = q; }
+          }
+        }
+      }
+      if (cnt < minSize) continue;
+      for (var i = 0; i < cnt; i++) {
+        var o = comp[i] * 4;
+        d[o] = 255; d[o + 1] = 255; d[o + 2] = 255; d[o + 3] = 255;
+      }
+    }
+    ctx.putImageData(out, 0, 0);
+  }
+
+  function drawOutline(src) {
+    if (outlineCache.src === src && outlineCache.mag) { paintOutline(); return; }
+    var img = new Image();
+    img.onload = function () {
+      var e = computeEdges(img);
+      outlineCache = { src: src, w: e.w, h: e.h, mag: e.mag, sorted: e.sorted };
+      paintOutline();
+    };
+    img.src = src;
+  }
+
+  lineLevel.addEventListener('input', paintOutline);
 
   // ===== 앱을 열 때 =====
   // 기준 사진이 하나라도 있으면 평소 화면, 없으면 바른 자세 찍기부터 시작해요.
