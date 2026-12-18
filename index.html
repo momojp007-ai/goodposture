@@ -450,6 +450,9 @@
       <div class="preview">
         <video class="cam-video" playsinline muted autoplay></video>
         <div class="cam-msg">카메라를 켜는 중이에요…</div>
+        <svg class="face-guide" viewBox="0 0 300 400" aria-hidden="true">
+          <ellipse cx="150" cy="132" rx="70" ry="83"/>
+        </svg>
         <img class="shot hidden" alt="방금 찍은 사진">
         <div class="flash"></div>
       </div>
@@ -458,10 +461,11 @@
         <button type="button" class="shutter" aria-label="사진 찍기" disabled id="shutter-first"></button>
       </div>
       <p class="shutter-label">눌러서 찍기</p>
+      <p class="align-tip">얼굴(머리)이 흰 타원 안에 꼭 맞게 들어오도록 휴대폰 거리와 높이를 맞춘 뒤 찍어요.</p>
     </div>
 
     <div id="redo-note" class="card hidden">
-      <p>지금 저장된 기준 사진을 새로 바꿔요. 바르게 앉아 찍은 뒤 [저장]하면 기준 사진이 바뀌어요.</p>
+      <p>지금 저장된 기준 사진을 새로 바꿔요. 얼굴을 흰 타원 안에 맞추고 바르게 앉아 찍은 뒤 [저장]하면 기준 사진이 바뀌어요.</p>
       <button type="button" data-go="screen-main">바꾸지 않고 돌아가기</button>
     </div>
 
