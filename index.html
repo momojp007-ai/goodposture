@@ -264,6 +264,66 @@
     font-weight: 600;
   }
 
+  /* 찍힌 사진 (미리보기 위에 겹쳐 보여 줌) */
+  .preview .shot {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  /* 찍는 순간 번쩍임 */
+  .preview .flash {
+    position: absolute;
+    inset: 0;
+    background: #fff;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .preview .flash.on { animation: flash 0.35s ease-out; }
+  @keyframes flash { from { opacity: 0.9; } to { opacity: 0; } }
+
+  /* 단계 제목 */
+  .step-title {
+    font-size: 22px;
+    font-weight: 700;
+    margin: 0 0 4px;
+  }
+  .step-sub { margin: 0; font-weight: 400; font-size: 18px; }
+
+  /* 바른 자세 체크 목록 */
+  .posture-guide {
+    display: grid;
+    grid-template-columns: 110px 1fr;
+    gap: 12px;
+    align-items: center;
+  }
+  .posture-guide svg { width: 110px; height: auto; }
+  .checklist {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .checklist li {
+    position: relative;
+    padding-left: 28px;
+  }
+  .checklist li + li { margin-top: 8px; }
+  .checklist li::before {
+    content: "✓";
+    position: absolute;
+    left: 0;
+    color: var(--green);
+    font-weight: 700;
+  }
+  .notice {
+    background: var(--warn-soft);
+    border-radius: 14px;
+    padding: 12px 16px;
+    margin-top: 12px;
+  }
+
   .hidden { display: none !important; }
 
   .stack > * + * { margin-top: 12px; }
@@ -277,14 +337,46 @@
   <!-- ===== 첫 실행 화면 (기준 사진이 없을 때) ===== -->
   <section id="screen-first" class="screen active">
     <div class="card guide">
-      바른 자세로 옆모습을 찍어 주세요
+      <p class="step-title">1단계: 바른 자세 사진 찍기</p>
+      <p class="step-sub">이 사진이 앞으로 비교할 <b>기준 사진</b>이 돼요.<br>옆모습이 보이게 찍어 주세요.</p>
+    </div>
+
+    <div class="card">
+      <h2>바른 자세는 이렇게</h2>
+      <div class="posture-guide">
+        <svg viewBox="0 0 110 160" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="의자에 바르게 앉은 옆모습 그림">
+          <!-- 의자 -->
+          <rect x="18" y="104" width="52" height="7" rx="3" fill="#b9cbc4"/>
+          <rect x="18" y="58" width="7" height="53" rx="3" fill="#b9cbc4"/>
+          <rect x="22" y="111" width="5" height="40" fill="#b9cbc4"/>
+          <rect x="62" y="111" width="5" height="40" fill="#b9cbc4"/>
+          <!-- 귀·어깨·골반을 잇는 세로선 -->
+          <line x1="40" y1="12" x2="40" y2="108" stroke="#c8553d" stroke-width="2" stroke-dasharray="4 4"/>
+          <!-- 몸 -->
+          <path d="M40 46 L40 100" stroke="#2f8f6b" stroke-width="12" stroke-linecap="round"/>
+          <path d="M40 100 L80 102 L82 146" stroke="#2f8f6b" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+          <path d="M42 54 L52 80 L74 84" stroke="#46a87f" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+          <!-- 머리 -->
+          <circle cx="44" cy="28" r="15" fill="#7cc49a"/>
+          <!-- 귀·어깨·골반 점 -->
+          <circle cx="40" cy="28" r="4" fill="#c8553d"/>
+          <circle cx="40" cy="50" r="4" fill="#c8553d"/>
+          <circle cx="40" cy="100" r="4" fill="#c8553d"/>
+        </svg>
+        <ul class="checklist">
+          <li>엉덩이를 의자 끝까지 붙여 앉기</li>
+          <li>턱을 살짝 당기기</li>
+          <li>어깨를 뒤로 펴고 아래로 내리기</li>
+          <li>옆에서 봤을 때 귀, 어깨, 골반이 한 줄</li>
+        </ul>
+      </div>
     </div>
 
     <div class="card">
       <h2>어느 쪽 옆모습인가요?</h2>
       <div class="side-pick">
-        <button type="button" class="side-btn selected">왼쪽</button>
-        <button type="button" class="side-btn">오른쪽</button>
+        <button type="button" class="side-btn selected" data-side="left">왼쪽</button>
+        <button type="button" class="side-btn" data-side="right">오른쪽</button>
       </div>
     </div>
 
@@ -292,10 +384,12 @@
       <div class="preview">
         <video class="cam-video" playsinline muted autoplay></video>
         <div class="cam-msg">카메라를 켜는 중이에요…</div>
+        <img class="shot hidden" alt="방금 찍은 사진">
+        <div class="flash"></div>
       </div>
       <div class="cam-help hidden" role="alert"></div>
       <div class="shutter-wrap">
-        <button type="button" class="shutter" aria-label="사진 찍기" disabled data-go="first-after"></button>
+        <button type="button" class="shutter" aria-label="사진 찍기" disabled id="shutter-first"></button>
       </div>
       <p class="shutter-label">눌러서 찍기</p>
     </div>
@@ -303,9 +397,10 @@
     <div id="first-after" class="card hidden">
       <h2>이 사진을 기준 사진으로 쓸까요?</h2>
       <div class="btn-row">
-        <button type="button" class="primary" data-go="screen-main">저장</button>
-        <button type="button" data-go="first-retake">다시 찍기</button>
+        <button type="button" class="primary" id="btn-base-save">저장</button>
+        <button type="button" id="btn-base-retake">다시 찍기</button>
       </div>
+      <div id="base-error" class="notice hidden" role="alert"></div>
     </div>
   </section>
 
@@ -335,11 +430,16 @@
       </svg>
     </div>
 
+    <div class="card guide">
+      <p class="step-title">지금 자세 찍기</p>
+      <p class="step-sub">평소처럼 앉은 그대로 찍어요.<br>자세를 고치지 말고 찍어야 바른 자세(기준 사진)와 얼마나 다른지 알 수 있어요.</p>
+    </div>
+
     <div class="card">
       <h2>어느 쪽 옆모습인가요?</h2>
       <div class="side-pick">
-        <button type="button" class="side-btn selected">왼쪽</button>
-        <button type="button" class="side-btn">오른쪽</button>
+        <button type="button" class="side-btn selected" data-side="left">왼쪽</button>
+        <button type="button" class="side-btn" data-side="right">오른쪽</button>
       </div>
     </div>
 
@@ -347,10 +447,11 @@
       <div class="preview">
         <video class="cam-video" playsinline muted autoplay></video>
         <div class="cam-msg">카메라를 켜는 중이에요…</div>
+        <div class="flash"></div>
       </div>
       <div class="cam-help hidden" role="alert"></div>
       <div class="shutter-wrap">
-        <button type="button" class="shutter" aria-label="사진 찍기" disabled data-go="screen-after"></button>
+        <button type="button" class="shutter" aria-label="사진 찍기" disabled id="shutter-main"></button>
       </div>
       <p class="shutter-label">눌러서 찍기</p>
     </div>
@@ -435,7 +536,8 @@
 </div>
 
 <script>
-  // 지금은 화면 모양과 카메라 미리보기까지만 있어요. 사진 찍기와 저장 기능은 아직 없어요.
+  // 지금은 기준 사진(바른 자세) 찍기·저장까지 돼요.
+  // 평소 사진 저장, 겹쳐 보기, 지난주 비교는 다음 단계에서 만들어요.
 
   // 화면 넘기기 (미리 둘러보기용)
   function showScreen(id) {
@@ -453,27 +555,55 @@
 
   document.querySelectorAll('[data-go]').forEach(function (btn) {
     btn.addEventListener('click', function () {
-      var target = btn.getAttribute('data-go');
-      if (target === 'first-after') {
-        document.getElementById('first-after').classList.remove('hidden');
-      } else if (target === 'first-retake') {
-        document.getElementById('first-after').classList.add('hidden');
-      } else {
-        document.getElementById('first-after').classList.add('hidden');
-        resetJudgement();
-        showScreen(target);
-      }
+      resetJudgement();
+      showScreen(btn.getAttribute('data-go'));
     });
   });
 
-  // 왼쪽 / 오른쪽 선택 표시
-  document.querySelectorAll('.side-pick').forEach(function (group) {
-    var buttons = group.querySelectorAll('.side-btn');
-    buttons.forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        buttons.forEach(function (b) { b.classList.remove('selected'); });
-        btn.classList.add('selected');
-      });
+  // ===== 저장된 기준 사진 =====
+  var BASE_KEY = 'turtle_baseline';
+  var SIDE_NAME = { left: '왼쪽', right: '오른쪽' };
+  var currentSide = 'left';
+
+  function loadBaseline() {
+    try {
+      var data = JSON.parse(localStorage.getItem(BASE_KEY) || '{}');
+      return (data && typeof data === 'object') ? data : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function hasBaseline(side) {
+    var b = loadBaseline()[side];
+    return !!(b && b.photo);
+  }
+
+  // 휴대폰 현지 날짜를 YYYY-MM-DD로 만들어요.
+  function today() {
+    var d = new Date();
+    var m = String(d.getMonth() + 1).padStart(2, '0');
+    var day = String(d.getDate()).padStart(2, '0');
+    return d.getFullYear() + '-' + m + '-' + day;
+  }
+
+  // 왼쪽 / 오른쪽 선택 (두 화면의 버튼을 같이 맞춰요)
+  function setSide(side) {
+    currentSide = side;
+    document.querySelectorAll('.side-btn').forEach(function (b) {
+      b.classList.toggle('selected', b.getAttribute('data-side') === side);
+    });
+  }
+
+  document.querySelectorAll('.side-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var side = btn.getAttribute('data-side');
+      setSide(side);
+      // 평소 화면에서 고른 방향의 기준 사진이 없으면, 그 방향의 바른 자세부터 찍어요.
+      if (document.getElementById('screen-main').classList.contains('active') && !hasBaseline(side)) {
+        clearFirstShot();
+        showScreen('screen-first');
+      }
     });
   });
 
@@ -547,7 +677,10 @@
   }
 
   function setShutters(enabled) {
-    document.querySelectorAll('.shutter').forEach(function (b) { b.disabled = !enabled; });
+    document.querySelectorAll('.shutter').forEach(function (b) {
+      // 기준 사진을 찍고 저장/다시 찍기를 고르는 중이면 셔터를 멈춰 둬요.
+      b.disabled = !enabled || (b.id === 'shutter-first' && !!pendingBase);
+    });
   }
 
   function showCameraLoading(parts) {
@@ -658,6 +791,148 @@
       startCamera();
     }
   });
+
+  // ===== 사진 찍기 =====
+  var audioCtx = null;
+
+  // 앱 안에서 짧은 "찰칵" 소리를 만들어요. (외부 소리 파일 없음)
+  function playShutterSound() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      var len = Math.floor(audioCtx.sampleRate * 0.08);
+      var buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+      var ch = buf.getChannelData(0);
+      for (var i = 0; i < len; i++) {
+        ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+      }
+      var src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      var gain = audioCtx.createGain();
+      gain.gain.value = 0.6;
+      src.connect(gain);
+      gain.connect(audioCtx.destination);
+      src.start();
+    } catch (e) { /* 소리가 안 나도 사진은 찍혀요 */ }
+  }
+
+  // 찍는 순간: 화면 번쩍임 + 진동 + 소리
+  function shutterFeedback(parts) {
+    var flash = parts.preview.querySelector('.flash');
+    if (flash) {
+      flash.classList.remove('on');
+      void flash.offsetWidth; // 번쩍임을 다시 시작하게 해요
+      flash.classList.add('on');
+    }
+    if (navigator.vibrate) {
+      try { navigator.vibrate(40); } catch (e) {}
+    }
+    playShutterSound();
+  }
+
+  // 카메라 화면을 미리보기와 같은 모양(세로 3:4)으로 잘라, 긴 쪽 720px JPEG로 만들어요.
+  function capturePhoto(video) {
+    var vw = video.videoWidth, vh = video.videoHeight;
+    if (!vw || !vh) return null;
+    var ratio = 3 / 4; // 가로 / 세로
+    var sw, sh, sx, sy;
+    if (vw / vh > ratio) {
+      sh = vh; sw = vh * ratio; sx = (vw - sw) / 2; sy = 0;
+    } else {
+      sw = vw; sh = vw / ratio; sx = 0; sy = (vh - sh) / 2;
+    }
+    var outH = Math.min(720, Math.round(sh));
+    var outW = Math.round(outH * ratio);
+    var canvas = document.createElement('canvas');
+    canvas.width = outW;
+    canvas.height = outH;
+    canvas.getContext('2d').drawImage(video, sx, sy, sw, sh, 0, 0, outW, outH);
+    return canvas.toDataURL('image/jpeg', 0.7);
+  }
+
+  // ===== 첫 실행: 기준 사진 찍기 =====
+  var firstScreen = document.getElementById('screen-first');
+  var firstShotImg = firstScreen.querySelector('.shot');
+  var firstAfter = document.getElementById('first-after');
+  var baseError = document.getElementById('base-error');
+  var pendingBase = null;
+
+  function clearFirstShot() {
+    pendingBase = null;
+    firstShotImg.removeAttribute('src');
+    firstShotImg.classList.add('hidden');
+    firstAfter.classList.add('hidden');
+    baseError.classList.add('hidden');
+    document.getElementById('shutter-first').disabled = !(cameraStream && cameraStream.active);
+  }
+
+  document.getElementById('shutter-first').addEventListener('click', function () {
+    var parts = activeCameraParts();
+    if (!parts) return;
+    var photo = capturePhoto(parts.video);
+    if (!photo) return;
+    shutterFeedback(parts);
+    pendingBase = photo;
+    firstShotImg.src = photo;
+    firstShotImg.classList.remove('hidden');
+    firstAfter.classList.remove('hidden');
+    baseError.classList.add('hidden');
+    this.disabled = true; // 저장이나 다시 찍기를 고를 때까지 멈춰요
+    firstAfter.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  document.getElementById('btn-base-retake').addEventListener('click', function () {
+    clearFirstShot();
+    firstScreen.querySelector('.preview').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  document.getElementById('btn-base-save').addEventListener('click', function () {
+    if (!pendingBase) return;
+    var data = loadBaseline();
+    data[currentSide] = { photo: pendingBase, savedAt: today() };
+    try {
+      localStorage.setItem(BASE_KEY, JSON.stringify(data));
+    } catch (e) {
+      baseError.textContent = (e && e.name === 'QuotaExceededError')
+        ? '저장 공간이 부족해요. 오래된 사진을 지워 주세요.'
+        : '사진을 저장하지 못했어요. 다시 시도해 주세요.';
+      baseError.classList.remove('hidden');
+      return;
+    }
+    clearFirstShot();
+    resetJudgement();
+    showScreen('screen-main');
+  });
+
+  // ===== 평소 화면: 사진 찍기 =====
+  // 지금은 찍는 느낌(번쩍임·진동·소리)만 주고 다음 화면으로 넘어가요.
+  // 평소 사진 저장과 겹쳐 보기는 다음 단계에서 만들어요.
+  document.getElementById('shutter-main').addEventListener('click', function () {
+    var parts = activeCameraParts();
+    if (!parts) return;
+    shutterFeedback(parts);
+    setTimeout(function () {
+      resetJudgement();
+      showScreen('screen-after');
+    }, 250);
+  });
+
+  // ===== 앱을 열 때 =====
+  // 기준 사진이 하나라도 있으면 평소 화면, 없으면 바른 자세 찍기부터 시작해요.
+  (function startApp() {
+    var base = loadBaseline();
+    if (base.left && base.left.photo) {
+      setSide('left');
+    } else if (base.right && base.right.photo) {
+      setSide('right');
+    }
+    if (hasBaseline(currentSide)) {
+      document.getElementById('screen-first').classList.remove('active');
+      document.getElementById('screen-main').classList.add('active');
+    }
+  })();
 
   startCamera();
 </script>
