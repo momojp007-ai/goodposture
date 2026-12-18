@@ -200,6 +200,7 @@
     background: #fff;
     padding: 0;
   }
+  .redo-btn { margin-bottom: 16px; }
   .align-tip {
     margin: 12px 0;
     color: var(--muted);
@@ -449,9 +450,6 @@
       <div class="preview">
         <video class="cam-video" playsinline muted autoplay></video>
         <div class="cam-msg">카메라를 켜는 중이에요…</div>
-        <svg class="face-guide" viewBox="0 0 300 400" aria-hidden="true">
-          <ellipse cx="150" cy="132" rx="70" ry="83"/>
-        </svg>
         <img class="shot hidden" alt="방금 찍은 사진">
         <div class="flash"></div>
       </div>
@@ -460,11 +458,10 @@
         <button type="button" class="shutter" aria-label="사진 찍기" disabled id="shutter-first"></button>
       </div>
       <p class="shutter-label">눌러서 찍기</p>
-      <p class="align-tip">얼굴(머리)이 흰 타원 안에 꼭 맞게 들어오도록 휴대폰 거리와 높이를 맞춘 뒤 찍어요.</p>
     </div>
 
     <div id="redo-note" class="card hidden">
-      <p>지금 저장된 기준 사진을 새로 바꿔요. 얼굴을 흰 타원 안에 맞추고 바르게 앉아 찍은 뒤 [저장]하면 기준 사진이 바뀌어요.</p>
+      <p>지금 저장된 기준 사진을 새로 바꿔요. 바르게 앉아 찍은 뒤 [저장]하면 기준 사진이 바뀌어요.</p>
       <button type="button" data-go="screen-main">바꾸지 않고 돌아가기</button>
     </div>
 
@@ -509,6 +506,8 @@
       <p class="step-sub">평소처럼 앉은 그대로 찍어요.<br>자세를 고치지 말고 찍어야 바른 자세(기준 사진)와 얼마나 다른지 알 수 있어요.</p>
     </div>
 
+    <button type="button" id="btn-redo-base" class="redo-btn">✏️ 바른 자세(기준 사진) 다시 찍기</button>
+
     <div class="card">
       <h2>어느 쪽 옆모습인가요?</h2>
       <div class="side-pick">
@@ -532,7 +531,6 @@
       </div>
       <p class="shutter-label">눌러서 찍기</p>
       <p class="align-tip">얼굴(머리)이 흰 타원 안에 꼭 맞게 들어오도록 휴대폰 거리와 높이를 맞춘 뒤 찍어요.</p>
-      <button type="button" id="btn-redo-base">바른 자세(기준 사진) 다시 찍기</button>
     </div>
   </section>
 
@@ -1143,55 +1141,74 @@
     for (i = 0; i < n; i++) {
       gray[i] = px[i * 4] * 0.299 + px[i * 4 + 1] * 0.587 + px[i * 4 + 2] * 0.114;
     }
-    // 잔무늬를 줄이려고 살짝 흐리게 해요 (가로 → 세로 두 번)
-    var r = 4, tmp = new Float32Array(n), blur = new Float32Array(n), sum, k;
-    for (y = 0; y < h; y++) {
-      for (x = 0; x < w; x++) {
-        sum = 0; k = 0;
-        for (var dx = -r; dx <= r; dx++) {
-          var xx = x + dx; if (xx < 0 || xx >= w) continue;
-          sum += gray[y * w + xx]; k++;
+    // 잔무늬를 줄이려고 살짝 흐리게 해요 (두 번 흐리면 가장자리가 부드러워져 선이 한 줄로 잡혀요)
+    function boxBlur(src, r) {
+      var tmp = new Float32Array(n), dst = new Float32Array(n), sum, k, xx, yy, d2;
+      for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) {
+          sum = 0; k = 0;
+          for (d2 = -r; d2 <= r; d2++) { xx = x + d2; if (xx < 0 || xx >= w) continue; sum += src[y * w + xx]; k++; }
+          tmp[y * w + x] = sum / k;
         }
-        tmp[y * w + x] = sum / k;
       }
-    }
-    for (y = 0; y < h; y++) {
-      for (x = 0; x < w; x++) {
-        sum = 0; k = 0;
-        for (var dy = -r; dy <= r; dy++) {
-          var yy = y + dy; if (yy < 0 || yy >= h) continue;
-          sum += tmp[yy * w + x]; k++;
+      for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) {
+          sum = 0; k = 0;
+          for (d2 = -r; d2 <= r; d2++) { yy = y + d2; if (yy < 0 || yy >= h) continue; sum += tmp[yy * w + x]; k++; }
+          dst[y * w + x] = sum / k;
         }
-        blur[y * w + x] = sum / k;
       }
+      return dst;
     }
+    var blur = boxBlur(boxBlur(gray, 2), 2);
     // 밝기 변화가 큰 곳 찾기
-    var mag = new Float32Array(n);
+    var raw = new Float32Array(n), dir = new Uint8Array(n);
     for (y = 1; y < h - 1; y++) {
       for (x = 1; x < w - 1; x++) {
         var p = y * w + x;
         var gx = -blur[p - w - 1] - 2 * blur[p - 1] - blur[p + w - 1] + blur[p - w + 1] + 2 * blur[p + 1] + blur[p + w + 1];
         var gy = -blur[p - w - 1] - 2 * blur[p - w] - blur[p - w + 1] + blur[p + w - 1] + 2 * blur[p + w] + blur[p + w + 1];
-        mag[p] = Math.sqrt(gx * gx + gy * gy);
+        raw[p] = Math.sqrt(gx * gx + gy * gy);
+        // 밝기가 바뀌는 방향을 4가지로 나눠 둬요 (가로, 대각선, 세로, 반대 대각선)
+        var a = Math.atan2(gy, gx) * 180 / Math.PI;
+        if (a < 0) a += 180;
+        dir[p] = a < 22.5 || a >= 157.5 ? 0 : a < 67.5 ? 1 : a < 112.5 ? 2 : 3;
       }
     }
-    var sorted = Float32Array.from(mag).sort();
+    // 굵은 띠에서 가장 진한 한 줄만 남겨 가는 선으로 만들어요
+    var mag = new Float32Array(n);
+    var off = [1, w + 1, w, w - 1];
+    for (y = 1; y < h - 1; y++) {
+      for (x = 1; x < w - 1; x++) {
+        var q = y * w + x, o = off[dir[q]], v = raw[q];
+        if (v > 0 && v >= raw[q + o] && v > raw[q - o]) mag[q] = v;
+      }
+    }
+    // 선의 양은 사진 전체에서 밝기 변화가 큰 순서로 정해요
+    var sorted = Float32Array.from(raw).sort();
     return { w: w, h: h, mag: mag, sorted: sorted };
   }
 
   function paintOutline(canvas, e) {
-    if (!e || !e.mag) return;
+    if (!e || !e.mag || !e.sorted.length) return;
     var keep = LEVEL_KEEP[Number(lineLevel.value) || 3];
-    var limit = e.sorted[Math.floor(e.sorted.length * (1 - keep))] || 1;
+    // 진한 선(strong)에 이어진 흐린 선(weak)까지만 남겨서 선이 끊기지 않게 해요
+    var strong = Math.max(20, e.sorted[Math.floor(e.sorted.length * (1 - keep))] || 0);
+    var weak = strong * 0.4;
     var w = e.w, h = e.h, mag = e.mag;
     canvas.width = w; canvas.height = h;
     var ctx = canvas.getContext('2d');
     var out = ctx.createImageData(w, h), d = out.data;
     var n = w * h, seen = new Uint8Array(n), stack = new Int32Array(n), comp = new Int32Array(n);
     // 짧게 끊긴 선(벽 얼룩, 옷 무늬 같은 잔선)은 지우고 길게 이어진 선만 남겨요.
-    var minSize = Math.max(120, Math.floor(n * 0.0006));
+    var minSize = Math.max(40, Math.floor((w + h) * 0.05));
+    function dot(x, y) {
+      if (x < 0 || y < 0 || x >= w || y >= h) return;
+      var o = (y * w + x) * 4;
+      d[o] = 255; d[o + 1] = 255; d[o + 2] = 255; d[o + 3] = 255;
+    }
     for (var start = 0; start < n; start++) {
-      if (seen[start] || mag[start] < limit) continue;
+      if (seen[start] || mag[start] < strong) continue;
       var top = 0, cnt = 0;
       stack[top++] = start; seen[start] = 1;
       while (top > 0) {
@@ -1203,14 +1220,15 @@
           for (var ox = -1; ox <= 1; ox++) {
             var nx = px + ox; if (nx < 0 || nx >= w) continue;
             var q = ny * w + nx;
-            if (!seen[q] && mag[q] >= limit) { seen[q] = 1; stack[top++] = q; }
+            if (!seen[q] && mag[q] >= weak) { seen[q] = 1; stack[top++] = q; }
           }
         }
       }
       if (cnt < minSize) continue;
       for (var i = 0; i < cnt; i++) {
-        var o = comp[i] * 4;
-        d[o] = 255; d[o + 1] = 255; d[o + 2] = 255; d[o + 3] = 255;
+        var c = comp[i], cx = c % w, cy = (c - cx) / w;
+        // 2px 굵기의 깔끔한 선
+        dot(cx, cy); dot(cx + 1, cy); dot(cx, cy + 1); dot(cx + 1, cy + 1);
       }
     }
     ctx.putImageData(out, 0, 0);
