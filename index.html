@@ -210,6 +210,29 @@
     overflow: hidden;
     background: #cfdcd7;
   }
+  .overlay img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .overlay img.now { opacity: 0.5; }
+  .overlay-legend {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 10px;
+    text-align: center;
+    color: var(--muted);
+  }
+  .saved-msg {
+    background: var(--green-soft);
+    border-radius: 14px;
+    padding: 12px 16px;
+    margin-top: 12px;
+  }
   .overlay .layer {
     position: absolute;
     inset: 0;
@@ -462,17 +485,30 @@
     <!-- 1. 저장 / 다시 찍기 -->
     <div class="card">
       <div class="btn-row">
-        <button type="button" class="primary">저장</button>
-        <button type="button" data-go="screen-main">다시 찍기</button>
+        <button type="button" class="primary" id="btn-rec-save">저장</button>
+        <button type="button" id="btn-rec-retake">다시 찍기</button>
       </div>
+      <div id="rec-replace" class="notice hidden">
+        <p>오늘 사진이 이미 있어요. 오늘 사진을 이 사진으로 바꿀까요?</p>
+        <div class="btn-row">
+          <button type="button" class="primary" id="btn-rec-replace">바꾸기</button>
+          <button type="button" id="btn-rec-keep">그대로 두기</button>
+        </div>
+      </div>
+      <div id="rec-saved" class="saved-msg hidden" role="status"></div>
+      <div id="rec-error" class="notice hidden" role="alert"></div>
     </div>
 
     <!-- 2. 기준 사진과 겹쳐 보기 -->
     <div class="card">
       <h2>바른 자세와 겹쳐 보기</h2>
       <div class="overlay">
-        <div class="layer base">기준 사진 (바른 자세)</div>
-        <div class="layer now">방금 찍은 사진 (반투명)</div>
+        <img class="base" id="ov-base" alt="기준 사진 (바른 자세)">
+        <img class="now" id="ov-now" alt="방금 찍은 사진 (반투명)">
+      </div>
+      <div class="overlay-legend">
+        <span>선명한 쪽: 바른 자세</span>
+        <span>흐린 쪽: 지금 자세</span>
       </div>
     </div>
 
@@ -536,8 +572,8 @@
 </div>
 
 <script>
-  // 지금은 기준 사진(바른 자세) 찍기·저장까지 돼요.
-  // 평소 사진 저장, 겹쳐 보기, 지난주 비교는 다음 단계에서 만들어요.
+  // 지금은 기준 사진 찍기·저장, 평소 사진 찍기·저장(하루 1장), 겹쳐 보기까지 돼요.
+  // [괜찮아요]/[틀어졌어요] 저장과 지난주 비교는 다음 단계에서 만들어요.
 
   // 화면 넘기기 (미리 둘러보기용)
   function showScreen(id) {
@@ -712,7 +748,16 @@
     var p = parts.video.play();
     if (p && p.catch) p.catch(function () {});
     parts.msg.classList.add('hidden');
-    setShutters(true);
+    // 카메라 영상이 실제로 들어오기 시작한 뒤에 셔터를 켜요. (그 전에 누르면 빈 사진이 돼요)
+    if (parts.video.readyState >= 2 && parts.video.videoWidth) {
+      setShutters(true);
+    } else {
+      setShutters(false);
+      parts.video.addEventListener('loadeddata', function onData() {
+        parts.video.removeEventListener('loadeddata', onData);
+        if (cameraStream && parts.video.srcObject === cameraStream) setShutters(true);
+      });
+    }
   }
 
   function startCamera() {
@@ -907,16 +952,114 @@
   });
 
   // ===== 평소 화면: 사진 찍기 =====
-  // 지금은 찍는 느낌(번쩍임·진동·소리)만 주고 다음 화면으로 넘어가요.
-  // 평소 사진 저장과 겹쳐 보기는 다음 단계에서 만들어요.
+  var REC_KEY = 'turtle_records';
+  var pendingShot = null;   // 방금 찍었고 아직 저장 안 한 사진 { photo, side }
+  var recSaved = document.getElementById('rec-saved');
+  var recError = document.getElementById('rec-error');
+  var recReplace = document.getElementById('rec-replace');
+  var recSaveBtn = document.getElementById('btn-rec-save');
+
+  function loadRecords() {
+    try {
+      var list = JSON.parse(localStorage.getItem(REC_KEY) || '[]');
+      return Array.isArray(list) ? list : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function resetAfterScreen() {
+    recSaved.classList.add('hidden');
+    recError.classList.add('hidden');
+    recReplace.classList.add('hidden');
+    recSaveBtn.disabled = false;
+    recSaveBtn.textContent = '저장';
+  }
+
   document.getElementById('shutter-main').addEventListener('click', function () {
     var parts = activeCameraParts();
     if (!parts) return;
+    var photo = capturePhoto(parts.video);
+    if (!photo) return;
     shutterFeedback(parts);
+    var base = loadBaseline()[currentSide];
+    if (!base || !base.photo) {
+      // 이 방향의 기준 사진이 없으면 바른 자세부터 찍어요.
+      clearFirstShot();
+      showScreen('screen-first');
+      return;
+    }
+    pendingShot = { photo: photo, side: currentSide };
+    document.getElementById('ov-base').src = base.photo;
+    document.getElementById('ov-now').src = photo;
+    resetAfterScreen();
     setTimeout(function () {
       resetJudgement();
       showScreen('screen-after');
     }, 250);
+  });
+
+  // [다시 찍기]: 평소 화면으로 돌아가요.
+  document.getElementById('btn-rec-retake').addEventListener('click', function () {
+    pendingShot = null;
+    resetJudgement();
+    showScreen('screen-main');
+  });
+
+  // 사진 파일을 내려받아요. (휴대폰 갤러리에 남기기용)
+  function downloadPhoto(photo, date, side) {
+    try {
+      var a = document.createElement('a');
+      a.href = photo;
+      a.download = '거북이_' + date + '_' + SIDE_NAME[side] + '.jpg';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (e) { /* 내려받기가 안 돼도 앱 안에는 저장돼요 */ }
+  }
+
+  function writeRecord(replace) {
+    if (!pendingShot) return;
+    var date = today();
+    var list = loadRecords().filter(function (r) { return !(replace && r.date === date); });
+    list.push({ date: date, side: pendingShot.side, photo: pendingShot.photo, judgement: null });
+    try {
+      localStorage.setItem(REC_KEY, JSON.stringify(list));
+    } catch (e) {
+      recError.textContent = (e && e.name === 'QuotaExceededError')
+        ? '저장 공간이 부족해요. 오래된 사진을 지워 주세요.'
+        : '사진을 저장하지 못했어요. 다시 시도해 주세요.';
+      recError.classList.remove('hidden');
+      return;
+    }
+    downloadPhoto(pendingShot.photo, date, pendingShot.side);
+    recReplace.classList.add('hidden');
+    recSaveBtn.disabled = true;
+    recSaveBtn.textContent = '저장했어요 ✓';
+    recSaved.textContent = '오늘 사진으로 저장했어요. 사진 파일도 내려받았어요.';
+    recSaved.classList.remove('hidden');
+  }
+
+  recSaveBtn.addEventListener('click', function () {
+    if (!pendingShot) return;
+    recError.classList.add('hidden');
+    var date = today();
+    var exists = loadRecords().some(function (r) { return r.date === date; });
+    if (exists) {
+      recReplace.classList.remove('hidden');
+    } else {
+      writeRecord(false);
+    }
+  });
+
+  document.getElementById('btn-rec-replace').addEventListener('click', function () {
+    writeRecord(true);
+  });
+
+  document.getElementById('btn-rec-keep').addEventListener('click', function () {
+    recReplace.classList.add('hidden');
+    recSaved.textContent = '오늘 사진은 그대로 두었어요.';
+    recSaved.classList.remove('hidden');
   });
 
   // ===== 앱을 열 때 =====
