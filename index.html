@@ -201,6 +201,30 @@
     padding: 0;
   }
   .redo-btn { margin-bottom: 16px; }
+
+  /* 몸 테두리 따라 그리기 */
+  .trace-box {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 3 / 4;
+    border-radius: 14px;
+    overflow: hidden;
+    background: #2b3634;
+  }
+  .trace-box img, .trace-box canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .trace-box img { object-fit: cover; }
+  .trace-box canvas {
+    touch-action: none; /* 그리는 동안 화면이 움직이지 않게 */
+    filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9)) drop-shadow(0 0 1px rgba(0, 0, 0, 0.6));
+  }
+  .trace-actions { margin-top: 12px; }
+  .trace-actions > * + * { margin-top: 12px; }
   .align-tip {
     margin: 12px 0;
     color: var(--muted);
@@ -538,6 +562,28 @@
     </div>
   </section>
 
+  <!-- ===== 몸 테두리 따라 그리기 화면 ===== -->
+  <section id="screen-trace" class="screen">
+    <div class="card guide">
+      <p class="step-title">2단계: 내 몸 테두리 그리기</p>
+      <p class="step-sub">바른 자세 사진 위에 손가락으로<br><b>머리 → 목 → 등</b>, 그리고 <b>얼굴 앞 → 목 앞 → 가슴</b> 테두리를 따라 그려 주세요.<br>이 선이 앞으로 비교할 흰 선이 돼요.</p>
+    </div>
+    <div class="card">
+      <div class="trace-box">
+        <img id="trace-img" alt="바른 자세 사진">
+        <canvas id="trace-canvas" aria-label="몸 테두리를 그리는 곳"></canvas>
+      </div>
+      <div class="trace-actions">
+        <div class="btn-row">
+          <button type="button" id="btn-trace-clear">다시 그리기</button>
+          <button type="button" class="primary" id="btn-trace-done">완료</button>
+        </div>
+        <div id="trace-error" class="notice hidden" role="alert"></div>
+        <button type="button" id="btn-trace-skip">건너뛰기 (자동 선 쓰기)</button>
+      </div>
+    </div>
+  </section>
+
   <!-- ===== 찍은 뒤 화면 ===== -->
   <section id="screen-after" class="screen">
     <!-- 1. 저장 / 다시 찍기 -->
@@ -568,7 +614,8 @@
         <span>흰 선: 바른 자세</span>
         <span>사진: 지금 자세</span>
       </div>
-      <div class="line-control">
+      <button type="button" id="btn-retrace" style="margin-top:14px;">✏️ 흰 선 다시 그리기</button>
+      <div class="line-control" id="line-control">
         <label for="line-level">흰 선 양</label>
         <input type="range" id="line-level" min="1" max="5" step="1" value="3">
         <div class="range-ends"><span>적게</span><span>많게</span></div>
@@ -1013,7 +1060,7 @@
     }
     clearFirstShot();
     resetJudgement();
-    showScreen('screen-main');
+    openTrace(currentSide, 'screen-main');
   });
 
   // ===== 평소 화면: 사진 찍기 =====
@@ -1056,7 +1103,7 @@
     }
     pendingShot = { photo: photo, side: currentSide };
     document.getElementById('ov-now').src = photo;
-    drawOutline(base.photo, lineCanvas);
+    drawBaseOverlay(base);
     resetAfterScreen();
     setTimeout(function () {
       resetJudgement();
@@ -1273,6 +1320,147 @@
     clearFirstShot();
     showScreen('screen-first');
   });
+
+  // ===== 몸 테두리 따라 그리기 =====
+  // 선은 사진 크기에 상관없이 0~1 사이 좌표로 저장해요: [[ [x, y], ... ], ...] (손을 뗄 때마다 한 줄)
+  var traceImg = document.getElementById('trace-img');
+  var traceCanvas = document.getElementById('trace-canvas');
+  var traceError = document.getElementById('trace-error');
+  var traceSide = 'left';
+  var traceReturn = 'screen-main';
+  var traceStrokes = [];
+  var drawing = null;
+
+  function drawStrokes(canvas, strokes, lineWidth) {
+    var w = canvas.width, h = canvas.height;
+    var ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = lineWidth;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    strokes.forEach(function (st) {
+      if (!st.length) return;
+      ctx.beginPath();
+      ctx.moveTo(st[0][0] * w, st[0][1] * h);
+      if (st.length === 1) {
+        ctx.lineTo(st[0][0] * w + 0.1, st[0][1] * h);
+      }
+      // 점과 점 사이를 부드러운 곡선으로 이어요
+      for (var i = 1; i < st.length - 1; i++) {
+        var mx = (st[i][0] + st[i + 1][0]) / 2 * w, my = (st[i][1] + st[i + 1][1]) / 2 * h;
+        ctx.quadraticCurveTo(st[i][0] * w, st[i][1] * h, mx, my);
+      }
+      if (st.length > 1) {
+        var last = st[st.length - 1];
+        ctx.lineTo(last[0] * w, last[1] * h);
+      }
+      ctx.stroke();
+    });
+  }
+
+  function sizeTraceCanvas() {
+    traceCanvas.width = 540; traceCanvas.height = 720;
+  }
+
+  function openTrace(side, returnTo) {
+    var base = loadBaseline()[side];
+    if (!base || !base.photo) return;
+    traceSide = side;
+    traceReturn = returnTo || 'screen-main';
+    traceStrokes = (base.outline && base.outline.length) ? JSON.parse(JSON.stringify(base.outline)) : [];
+    traceImg.src = base.photo;
+    traceError.classList.add('hidden');
+    showScreen('screen-trace');
+    sizeTraceCanvas();
+    drawStrokes(traceCanvas, traceStrokes, 5);
+  }
+
+  function tracePoint(e) {
+    var r = traceCanvas.getBoundingClientRect();
+    var x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    return [Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y))];
+  }
+
+  traceCanvas.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    try { traceCanvas.setPointerCapture(e.pointerId); } catch (err) {}
+    drawing = [tracePoint(e)];
+    traceStrokes.push(drawing);
+    traceError.classList.add('hidden');
+    drawStrokes(traceCanvas, traceStrokes, 5);
+  });
+  traceCanvas.addEventListener('pointermove', function (e) {
+    if (!drawing) return;
+    var pt = tracePoint(e), last = drawing[drawing.length - 1];
+    // 너무 가까운 점은 건너뛰어 선을 매끄럽게 해요
+    if (Math.abs(pt[0] - last[0]) * 540 + Math.abs(pt[1] - last[1]) * 720 < 4) return;
+    drawing.push(pt);
+    drawStrokes(traceCanvas, traceStrokes, 5);
+  });
+  function endStroke() { drawing = null; }
+  traceCanvas.addEventListener('pointerup', endStroke);
+  traceCanvas.addEventListener('pointercancel', endStroke);
+
+  document.getElementById('btn-trace-clear').addEventListener('click', function () {
+    traceStrokes = [];
+    drawing = null;
+    drawStrokes(traceCanvas, traceStrokes, 5);
+  });
+
+  function leaveTrace() {
+    if (traceReturn === 'screen-after') {
+      var base = loadBaseline()[traceSide];
+      if (base) drawBaseOverlay(base);
+    }
+    showScreen(traceReturn);
+  }
+
+  document.getElementById('btn-trace-done').addEventListener('click', function () {
+    var strokes = traceStrokes.filter(function (st) { return st.length > 1; });
+    if (!strokes.length) {
+      traceError.textContent = '손가락으로 몸 테두리를 먼저 그려 주세요.';
+      traceError.classList.remove('hidden');
+      return;
+    }
+    var data = loadBaseline();
+    if (!data[traceSide]) return;
+    // 좌표는 소수점 넷째 자리까지만 저장해요 (저장 공간 아끼기)
+    data[traceSide].outline = strokes.map(function (st) {
+      return st.map(function (p) { return [Math.round(p[0] * 10000) / 10000, Math.round(p[1] * 10000) / 10000]; });
+    });
+    try {
+      localStorage.setItem(BASE_KEY, JSON.stringify(data));
+    } catch (e) {
+      traceError.textContent = (e && e.name === 'QuotaExceededError')
+        ? '저장 공간이 부족해요. 오래된 사진을 지워 주세요.'
+        : '선을 저장하지 못했어요. 다시 시도해 주세요.';
+      traceError.classList.remove('hidden');
+      return;
+    }
+    leaveTrace();
+  });
+
+  document.getElementById('btn-trace-skip').addEventListener('click', leaveTrace);
+
+  document.getElementById('btn-retrace').addEventListener('click', function () {
+    var side = pendingShot ? pendingShot.side : currentSide;
+    openTrace(side, 'screen-after');
+  });
+
+  // 찍은 뒤 화면의 흰 선: 직접 그린 선이 있으면 그 선, 없으면 자동 선
+  function drawBaseOverlay(base) {
+    var control = document.getElementById('line-control');
+    if (base.outline && base.outline.length) {
+      lineCanvas._src = null; // 자동 선이 늦게 그려져 덮어쓰지 않게
+      lineCanvas.width = 540; lineCanvas.height = 720;
+      drawStrokes(lineCanvas, base.outline, 5);
+      control.classList.add('hidden');
+    } else {
+      control.classList.remove('hidden');
+      drawOutline(base.photo, lineCanvas);
+    }
+  }
 
   // ===== 앱을 열 때 =====
   // 기준 사진이 하나라도 있으면 평소 화면, 없으면 바른 자세 찍기부터 시작해요.
