@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>거북이는 바다로</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+
+  :root {
+    --bg: #f3f8f6;
+    --card: #ffffff;
+    --text: #1f2d2a;
+    --muted: #5b6b67;
+    --green: #2f8f6b;
+    --green-dark: #23704f;
+    --green-soft: #e2f2ea;
+    --sea: #3a86c8;
+    --sea-soft: #e3effa;
+    --warn: #c8553d;
+    --warn-soft: #fbe9e4;
+    --line: #d6e2dd;
+  }
+
+  html, body { margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+    font-size: 18px;
+    line-height: 1.5;
+    word-break: keep-all;
+    overflow-x: hidden;
+  }
+
+  .app {
+    width: 100%;
+    max-width: 430px;
+    margin: 0 auto;
+    padding: 16px 16px 32px;
+  }
+
+  h1 {
+    font-size: 24px;
+    margin: 4px 0 12px;
+    text-align: center;
+  }
+
+  h2 {
+    font-size: 20px;
+    margin: 0 0 12px;
+  }
+
+  p { margin: 0 0 12px; }
+
+  .screen { display: none; }
+  .screen.active { display: block; }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+
+  .guide {
+    background: var(--green-soft);
+    border-color: transparent;
+    font-size: 20px;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  /* 거북이 그림 */
+  .turtle-box {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 8px;
+  }
+  .turtle-box svg { width: 140px; height: auto; }
+
+  /* 왼쪽 / 오른쪽 선택 */
+  .side-pick {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  /* 버튼 공통 */
+  button {
+    font: inherit;
+    font-size: 18px;
+    font-weight: 600;
+    min-height: 56px;
+    width: 100%;
+    border-radius: 14px;
+    border: 2px solid var(--green);
+    background: var(--card);
+    color: var(--green-dark);
+    padding: 10px 12px;
+    cursor: pointer;
+  }
+  button.primary {
+    background: var(--green);
+    color: #fff;
+  }
+  button.selected {
+    background: var(--green);
+    color: #fff;
+  }
+  button.warn {
+    border-color: var(--warn);
+    color: var(--warn);
+  }
+  button.warn.selected {
+    background: var(--warn);
+    color: #fff;
+  }
+
+  .btn-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  /* 카메라 미리보기 자리 */
+  .preview {
+    width: 100%;
+    aspect-ratio: 3 / 4;
+    border-radius: 14px;
+    background: #2b3634;
+    color: #d8e4e0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 16px;
+  }
+
+  /* 셔터 버튼 */
+  .shutter-wrap {
+    display: flex;
+    justify-content: center;
+    padding: 8px 0;
+  }
+  .shutter {
+    width: 80px;
+    height: 80px;
+    min-height: 80px;
+    border-radius: 50%;
+    border: 6px solid var(--green);
+    background: #fff;
+    padding: 0;
+  }
+  .shutter-label {
+    text-align: center;
+    color: var(--muted);
+    margin: 4px 0 0;
+  }
+
+  /* 겹쳐 보기 자리 */
+  .overlay {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 3 / 4;
+    border-radius: 14px;
+    overflow: hidden;
+    background: #cfdcd7;
+  }
+  .overlay .layer {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 16px;
+  }
+  .overlay .base {
+    background: #b9cbc4;
+    color: var(--text);
+    align-items: flex-start;
+  }
+  .overlay .now {
+    background: rgba(58, 134, 200, 0.5);
+    color: #fff;
+    font-weight: 600;
+    align-items: flex-end;
+  }
+
+  /* 바다로 가는 거북이 */
+  .sea-card {
+    background: var(--sea-soft);
+    border-color: transparent;
+    text-align: center;
+  }
+  .sea-card svg { width: 100%; height: auto; border-radius: 12px; }
+
+  /* 지난주 비교 */
+  .compare {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .compare figure { margin: 0; }
+  .compare .photo {
+    width: 100%;
+    aspect-ratio: 3 / 4;
+    border-radius: 12px;
+    background: #cfdcd7;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    text-align: center;
+    padding: 8px;
+  }
+  .compare figcaption {
+    text-align: center;
+    margin-top: 6px;
+    font-weight: 600;
+  }
+
+  .hidden { display: none !important; }
+
+  .stack > * + * { margin-top: 12px; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <h1>거북이는 바다로</h1>
+
+  <!-- ===== 첫 실행 화면 (기준 사진이 없을 때) ===== -->
+  <section id="screen-first" class="screen active">
+    <div class="card guide">
+      바른 자세로 옆모습을 찍어 주세요
+    </div>
+
+    <div class="card">
+      <h2>어느 쪽 옆모습인가요?</h2>
+      <div class="side-pick">
+        <button type="button" class="side-btn selected">왼쪽</button>
+        <button type="button" class="side-btn">오른쪽</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="preview">카메라 미리보기가<br>여기에 나와요</div>
+      <div class="shutter-wrap">
+        <button type="button" class="shutter" aria-label="사진 찍기" data-go="first-after"></button>
+      </div>
+      <p class="shutter-label">눌러서 찍기</p>
+    </div>
+
+    <div id="first-after" class="card hidden">
+      <h2>이 사진을 기준 사진으로 쓸까요?</h2>
+      <div class="btn-row">
+        <button type="button" class="primary" data-go="screen-main">저장</button>
+        <button type="button" data-go="first-retake">다시 찍기</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 평소 화면 ===== -->
+  <section id="screen-main" class="screen">
+    <div class="turtle-box" aria-hidden="true">
+      <!-- 귀여운 거북이 -->
+      <svg viewBox="0 0 160 110" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="80" cy="100" rx="58" ry="6" fill="#d6e2dd"/>
+        <!-- 다리 -->
+        <ellipse cx="45" cy="86" rx="12" ry="9" fill="#7cc49a"/>
+        <ellipse cx="105" cy="86" rx="12" ry="9" fill="#7cc49a"/>
+        <!-- 꼬리 -->
+        <path d="M22 72 L10 78 L24 80 Z" fill="#7cc49a"/>
+        <!-- 머리 -->
+        <circle cx="130" cy="56" r="20" fill="#7cc49a"/>
+        <circle cx="137" cy="51" r="4" fill="#1f2d2a"/>
+        <circle cx="138.5" cy="49.5" r="1.4" fill="#fff"/>
+        <path d="M134 63 Q140 67 145 62" stroke="#1f2d2a" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+        <circle cx="128" cy="62" r="3.5" fill="#f4a6a6" opacity="0.8"/>
+        <!-- 등껍질 -->
+        <path d="M24 80 Q24 24 75 24 Q120 24 120 80 Z" fill="#2f8f6b"/>
+        <path d="M24 80 L120 80" stroke="#23704f" stroke-width="4" stroke-linecap="round"/>
+        <path d="M72 34 L88 44 L84 62 L60 62 L56 44 Z" fill="#46a87f"/>
+        <path d="M40 60 L54 48" stroke="#46a87f" stroke-width="5" stroke-linecap="round"/>
+        <path d="M104 60 L92 48" stroke="#46a87f" stroke-width="5" stroke-linecap="round"/>
+      </svg>
+    </div>
+
+    <div class="card">
+      <h2>어느 쪽 옆모습인가요?</h2>
+      <div class="side-pick">
+        <button type="button" class="side-btn selected">왼쪽</button>
+        <button type="button" class="side-btn">오른쪽</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="preview">카메라 미리보기가<br>여기에 나와요</div>
+      <div class="shutter-wrap">
+        <button type="button" class="shutter" aria-label="사진 찍기" data-go="screen-after"></button>
+      </div>
+      <p class="shutter-label">눌러서 찍기</p>
+    </div>
+  </section>
+
+  <!-- ===== 찍은 뒤 화면 ===== -->
+  <section id="screen-after" class="screen">
+    <!-- 1. 저장 / 다시 찍기 -->
+    <div class="card">
+      <div class="btn-row">
+        <button type="button" class="primary">저장</button>
+        <button type="button" data-go="screen-main">다시 찍기</button>
+      </div>
+    </div>
+
+    <!-- 2. 기준 사진과 겹쳐 보기 -->
+    <div class="card">
+      <h2>바른 자세와 겹쳐 보기</h2>
+      <div class="overlay">
+        <div class="layer base">기준 사진 (바른 자세)</div>
+        <div class="layer now">방금 찍은 사진 (반투명)</div>
+      </div>
+    </div>
+
+    <!-- 3. 괜찮아요 / 틀어졌어요 -->
+    <div class="card">
+      <h2>오늘 자세는 어때요?</h2>
+      <div class="btn-row">
+        <button type="button" id="btn-ok">괜찮아요</button>
+        <button type="button" id="btn-bad" class="warn">틀어졌어요</button>
+      </div>
+    </div>
+
+    <!-- 4. 바다로 걸어 들어가는 거북이 -->
+    <div id="sea" class="card sea-card hidden">
+      <svg viewBox="0 0 320 180" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="거북이가 바다로 걸어 들어가는 그림">
+        <!-- 하늘 -->
+        <rect width="320" height="180" fill="#dff0fb"/>
+        <circle cx="270" cy="38" r="18" fill="#ffd66b"/>
+        <!-- 바다 -->
+        <path d="M150 90 Q175 82 200 90 T250 90 T300 90 T350 90 L350 180 L150 180 Z" fill="#3a86c8"/>
+        <path d="M170 110 Q190 103 210 110 T250 110 T290 110 T330 110" stroke="#9cc9ec" stroke-width="4" fill="none" stroke-linecap="round"/>
+        <path d="M180 135 Q200 128 220 135 T260 135 T300 135 T340 135" stroke="#9cc9ec" stroke-width="4" fill="none" stroke-linecap="round"/>
+        <!-- 모래 -->
+        <path d="M0 110 Q60 96 120 104 Q150 108 190 180 L0 180 Z" fill="#f2dca7"/>
+        <!-- 발자국 -->
+        <circle cx="40" cy="140" r="4" fill="#dcc185"/>
+        <circle cx="58" cy="148" r="4" fill="#dcc185"/>
+        <circle cx="76" cy="138" r="4" fill="#dcc185"/>
+        <circle cx="94" cy="146" r="4" fill="#dcc185"/>
+        <!-- 거북이 (바다 쪽을 보고 걷는 중) -->
+        <g transform="translate(118 98)">
+          <ellipse cx="16" cy="34" rx="8" ry="6" fill="#7cc49a"/>
+          <ellipse cx="50" cy="34" rx="8" ry="6" fill="#7cc49a"/>
+          <circle cx="72" cy="18" r="12" fill="#7cc49a"/>
+          <circle cx="76" cy="15" r="2.6" fill="#1f2d2a"/>
+          <path d="M2 30 Q2 0 33 0 Q62 0 62 30 Z" fill="#2f8f6b"/>
+          <path d="M28 6 L38 12 L35 22 L22 22 L20 12 Z" fill="#46a87f"/>
+        </g>
+        <!-- 물결이 거북이 발을 덮음 -->
+        <path d="M150 128 Q170 122 190 128 T230 128" stroke="#3a86c8" stroke-width="6" fill="none" stroke-linecap="round"/>
+      </svg>
+      <p style="margin-top:12px;">거북이가 바다로 가고 있어요.<br>어깨를 펴고 고개를 뒤로 당겨 볼까요?</p>
+    </div>
+
+    <!-- 5. 지난주 사진 비교 -->
+    <div class="card">
+      <h2>지난주와 비교하기</h2>
+      <div class="compare">
+        <figure>
+          <div class="photo">7일 전 사진</div>
+          <figcaption>지난주</figcaption>
+        </figure>
+        <figure>
+          <div class="photo">오늘 사진</div>
+          <figcaption>오늘</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+  // 이번 단계는 화면 모양만 보여 줘요. 저장 기능은 아직 없어요.
+
+  // 화면 넘기기 (미리 둘러보기용)
+  function showScreen(id) {
+    document.querySelectorAll('.screen').forEach(function (s) {
+      s.classList.toggle('active', s.id === id);
+    });
+    window.scrollTo(0, 0);
+  }
+
+  document.querySelectorAll('[data-go]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var target = btn.getAttribute('data-go');
+      if (target === 'first-after') {
+        document.getElementById('first-after').classList.remove('hidden');
+      } else if (target === 'first-retake') {
+        document.getElementById('first-after').classList.add('hidden');
+      } else {
+        document.getElementById('first-after').classList.add('hidden');
+        resetJudgement();
+        showScreen(target);
+      }
+    });
+  });
+
+  // 왼쪽 / 오른쪽 선택 표시
+  document.querySelectorAll('.side-pick').forEach(function (group) {
+    var buttons = group.querySelectorAll('.side-btn');
+    buttons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        buttons.forEach(function (b) { b.classList.remove('selected'); });
+        btn.classList.add('selected');
+      });
+    });
+  });
+
+  // 괜찮아요 / 틀어졌어요 선택 표시
+  var okBtn = document.getElementById('btn-ok');
+  var badBtn = document.getElementById('btn-bad');
+  var sea = document.getElementById('sea');
+
+  function resetJudgement() {
+    okBtn.classList.remove('selected');
+    badBtn.classList.remove('selected');
+    sea.classList.add('hidden');
+  }
+
+  okBtn.addEventListener('click', function () {
+    okBtn.classList.add('selected');
+    badBtn.classList.remove('selected');
+    sea.classList.add('hidden');
+  });
+
+  badBtn.addEventListener('click', function () {
+    badBtn.classList.add('selected');
+    okBtn.classList.remove('selected');
+    sea.classList.remove('hidden');
+  });
+</script>
+</body>
+</html>
