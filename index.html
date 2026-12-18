@@ -195,6 +195,11 @@
     background: #fff;
     padding: 0;
   }
+  .align-tip {
+    margin: 12px 0;
+    color: var(--muted);
+    text-align: center;
+  }
   .shutter-label {
     text-align: center;
     color: var(--muted);
@@ -218,7 +223,8 @@
     object-fit: cover;
     display: block;
   }
-  .overlay canvas.lines {
+  .overlay canvas.lines,
+  .preview canvas.lines {
     position: absolute;
     inset: 0;
     width: 100%;
@@ -424,6 +430,7 @@
       <div class="preview">
         <video class="cam-video" playsinline muted autoplay></video>
         <div class="cam-msg">카메라를 켜는 중이에요…</div>
+        <canvas class="lines live-lines" aria-hidden="true"></canvas>
         <img class="shot hidden" alt="방금 찍은 사진">
         <div class="flash"></div>
       </div>
@@ -432,6 +439,11 @@
         <button type="button" class="shutter" aria-label="사진 찍기" disabled id="shutter-first"></button>
       </div>
       <p class="shutter-label">눌러서 찍기</p>
+    </div>
+
+    <div id="redo-note" class="card hidden">
+      <p>흰 선은 지금 저장된 바른 자세예요. 선에 맞춰 바르게 앉아 새로 찍고 [저장]하면 기준 사진이 바뀌어요.</p>
+      <button type="button" data-go="screen-main">바꾸지 않고 돌아가기</button>
     </div>
 
     <div id="first-after" class="card hidden">
@@ -487,6 +499,7 @@
       <div class="preview">
         <video class="cam-video" playsinline muted autoplay></video>
         <div class="cam-msg">카메라를 켜는 중이에요…</div>
+        <canvas class="lines live-lines" aria-hidden="true"></canvas>
         <div class="flash"></div>
       </div>
       <div class="cam-help hidden" role="alert"></div>
@@ -494,6 +507,8 @@
         <button type="button" class="shutter" aria-label="사진 찍기" disabled id="shutter-main"></button>
       </div>
       <p class="shutter-label">눌러서 찍기</p>
+      <p class="align-tip">머리 크기와 의자·책상 모서리를 흰 선에 맞춘 뒤 찍어요.</p>
+      <button type="button" id="btn-redo-base">바른 자세(기준 사진) 다시 찍기</button>
     </div>
   </section>
 
@@ -609,6 +624,7 @@
     } else {
       stopCamera();
     }
+    refreshLiveOutline();
   }
 
   document.querySelectorAll('[data-go]').forEach(function (btn) {
@@ -651,6 +667,7 @@
     document.querySelectorAll('.side-btn').forEach(function (b) {
       b.classList.toggle('selected', b.getAttribute('data-side') === side);
     });
+    refreshLiveOutline();
   }
 
   document.querySelectorAll('.side-btn').forEach(function (btn) {
@@ -1013,7 +1030,7 @@
     }
     pendingShot = { photo: photo, side: currentSide };
     document.getElementById('ov-now').src = photo;
-    drawOutline(base.photo);
+    drawOutline(base.photo, lineCanvas);
     resetAfterScreen();
     setTimeout(function () {
       resetJudgement();
@@ -1138,14 +1155,13 @@
     return { w: w, h: h, mag: mag, sorted: sorted };
   }
 
-  function paintOutline() {
-    var e = outlineCache;
-    if (!e.mag) return;
+  function paintOutline(canvas, e) {
+    if (!e || !e.mag) return;
     var keep = LEVEL_KEEP[Number(lineLevel.value) || 3];
     var limit = e.sorted[Math.floor(e.sorted.length * (1 - keep))] || 1;
     var w = e.w, h = e.h, mag = e.mag;
-    lineCanvas.width = w; lineCanvas.height = h;
-    var ctx = lineCanvas.getContext('2d');
+    canvas.width = w; canvas.height = h;
+    var ctx = canvas.getContext('2d');
     var out = ctx.createImageData(w, h), d = out.data;
     var n = w * h, seen = new Uint8Array(n), stack = new Int32Array(n), comp = new Int32Array(n);
     // 짧게 끊긴 선(벽 얼룩, 옷 무늬 같은 잔선)은 지우고 길게 이어진 선만 남겨요.
@@ -1176,18 +1192,52 @@
     ctx.putImageData(out, 0, 0);
   }
 
-  function drawOutline(src) {
-    if (outlineCache.src === src && outlineCache.mag) { paintOutline(); return; }
+  // 같은 사진은 한 번만 계산해 두고 다시 써요. (왼쪽·오른쪽 기준 사진 2장까지)
+  var edgeCache = {};
+
+  function clearCanvas(canvas) {
+    canvas._src = null;
+    canvas.width = 0; canvas.height = 0;
+  }
+
+  function drawOutline(src, canvas) {
+    canvas = canvas || lineCanvas;
+    canvas._src = src;
+    if (edgeCache[src]) { paintOutline(canvas, edgeCache[src]); return; }
     var img = new Image();
     img.onload = function () {
-      var e = computeEdges(img);
-      outlineCache = { src: src, w: e.w, h: e.h, mag: e.mag, sorted: e.sorted };
-      paintOutline();
+      var keys = Object.keys(edgeCache);
+      if (keys.length >= 2) delete edgeCache[keys[0]];
+      edgeCache[src] = computeEdges(img);
+      if (canvas._src === src) paintOutline(canvas, edgeCache[src]);
     };
     img.src = src;
   }
 
-  lineLevel.addEventListener('input', paintOutline);
+  // 지금 보이는 카메라 화면에, 고른 방향의 바른 자세 흰 선을 띄워요.
+  function refreshLiveOutline() {
+    if (!lineCanvas) return; // 앱이 다 준비되기 전
+    var base = loadBaseline()[currentSide];
+    var src = base && base.photo;
+    document.querySelectorAll('.live-lines').forEach(function (c) {
+      var onScreen = c.closest('.screen').classList.contains('active');
+      if (onScreen && src) drawOutline(src, c); else clearCanvas(c);
+    });
+    // 바른 자세 화면: 이미 기준 사진이 있으면 다시 찍기 안내를 보여 줘요.
+    document.getElementById('redo-note').classList.toggle('hidden', !src);
+  }
+
+  lineLevel.addEventListener('input', function () {
+    document.querySelectorAll('canvas.lines').forEach(function (c) {
+      if (c._src && edgeCache[c._src]) paintOutline(c, edgeCache[c._src]);
+    });
+  });
+
+  // [바른 자세(기준 사진) 다시 찍기]
+  document.getElementById('btn-redo-base').addEventListener('click', function () {
+    clearFirstShot();
+    showScreen('screen-first');
+  });
 
   // ===== 앱을 열 때 =====
   // 기준 사진이 하나라도 있으면 평소 화면, 없으면 바른 자세 찍기부터 시작해요.
@@ -1204,6 +1254,7 @@
     }
   })();
 
+  refreshLiveOutline();
   startCamera();
 </script>
 </body>
