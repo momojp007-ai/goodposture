@@ -261,13 +261,38 @@
     height: 100%;
     pointer-events: none;
   }
-  .preview .face-guide ellipse {
+  .preview .face-guide ellipse,
+  .preview .face-guide .ear-mark {
     fill: none;
     stroke: #fff;
     stroke-width: 3;
-    stroke-dasharray: 10 7;
     filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.9));
+    transition: stroke 0.2s;
   }
+  .preview .face-guide ellipse { stroke-dasharray: 10 7; }
+  .preview .face-guide .ear-mark { stroke-width: 2.5; stroke-linecap: round; }
+  /* 수평계: 똑바로면 초록, 기울면 주황 */
+  .preview .face-guide.level ellipse,
+  .preview .face-guide.level .ear-mark { stroke: #4ade80; }
+  .preview .face-guide.tilted ellipse,
+  .preview .face-guide.tilted .ear-mark { stroke: #fb923c; }
+  .preview .tilt-badge {
+    position: absolute;
+    left: 50%;
+    bottom: 10px;
+    transform: translateX(-50%);
+    max-width: calc(100% - 20px);
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.6);
+    color: #fff;
+    font-size: 18px;
+    font-weight: 600;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .preview .tilt-badge.level { background: rgba(22, 120, 70, 0.85); }
+  .preview .tilt-badge.tilted { background: rgba(194, 84, 20, 0.9); }
   .overlay canvas.lines {
     position: absolute;
     inset: 0;
@@ -476,7 +501,11 @@
         <div class="cam-msg">카메라를 켜는 중이에요…</div>
         <svg class="face-guide" viewBox="0 0 300 400" aria-hidden="true">
           <ellipse cx="150" cy="132" rx="70" ry="83"/>
+          <!-- 귀 맞춤 표시 -->
+          <path class="ear-mark" d="M150 130 V154 M138 142 H162"/>
+          <circle class="ear-mark" cx="150" cy="142" r="5"/>
         </svg>
+        <div class="tilt-badge hidden" aria-live="polite"></div>
         <img class="shot hidden" alt="방금 찍은 사진">
         <div class="flash"></div>
       </div>
@@ -485,7 +514,7 @@
         <button type="button" class="shutter" aria-label="사진 찍기" disabled id="shutter-first"></button>
       </div>
       <p class="shutter-label">눌러서 찍기</p>
-      <p class="align-tip">얼굴(머리)이 흰 타원 안에 꼭 맞게 들어오도록 휴대폰 거리와 높이를 맞춘 뒤 찍어요.</p>
+      <p class="align-tip">귀를 ⊕ 표시에, 머리를 타원에 맞추고, 타원이 초록색일 때 찍어요.</p>
     </div>
 
     <div id="redo-note" class="card hidden">
@@ -550,7 +579,11 @@
         <div class="cam-msg">카메라를 켜는 중이에요…</div>
         <svg class="face-guide" viewBox="0 0 300 400" aria-hidden="true">
           <ellipse cx="150" cy="132" rx="70" ry="83"/>
+          <!-- 귀 맞춤 표시 -->
+          <path class="ear-mark" d="M150 130 V154 M138 142 H162"/>
+          <circle class="ear-mark" cx="150" cy="142" r="5"/>
         </svg>
+        <div class="tilt-badge hidden" aria-live="polite"></div>
         <div class="flash"></div>
       </div>
       <div class="cam-help hidden" role="alert"></div>
@@ -558,7 +591,7 @@
         <button type="button" class="shutter" aria-label="사진 찍기" disabled id="shutter-main"></button>
       </div>
       <p class="shutter-label">눌러서 찍기</p>
-      <p class="align-tip">얼굴(머리)이 흰 타원 안에 꼭 맞게 들어오도록 휴대폰 거리와 높이를 맞춘 뒤 찍어요.</p>
+      <p class="align-tip">귀를 ⊕ 표시에, 머리를 타원에 맞추고, 타원이 초록색일 때 찍어요.</p>
     </div>
   </section>
 
@@ -1032,6 +1065,7 @@
     if (!photo) return;
     shutterFeedback(parts);
     pendingBase = photo;
+    pendingBaseTilt = tilt.has ? { pitch: Math.round(tilt.pitch * 10) / 10, roll: Math.round(tilt.roll * 10) / 10 } : null;
     firstShotImg.src = photo;
     firstShotImg.classList.remove('hidden');
     firstAfter.classList.remove('hidden');
@@ -1049,6 +1083,7 @@
     if (!pendingBase) return;
     var data = loadBaseline();
     data[currentSide] = { photo: pendingBase, savedAt: today() };
+    if (pendingBaseTilt) data[currentSide].tilt = pendingBaseTilt;
     try {
       localStorage.setItem(BASE_KEY, JSON.stringify(data));
     } catch (e) {
@@ -1307,7 +1342,76 @@
     var note = document.getElementById('redo-note');
     if (!note) return;
     note.classList.toggle('hidden', !hasBaseline(currentSide));
+    updateTiltTarget();
   }
+
+  // ===== 수평계 (휴대폰 기울기) =====
+  // 중력 방향으로 휴대폰이 앞뒤(pitch)·좌우(roll)로 얼마나 기울었는지 재요.
+  // 바른 자세 찍기: 똑바로 세운 상태(0°, 0°)가 목표
+  // 평소 사진 찍기: 기준 사진을 찍을 때의 기울기가 목표 (없으면 똑바로)
+  var TILT_OK = 4; // 이 각도(도) 안이면 초록
+  var tilt = { has: false, pitch: 0, roll: 0 };
+  var pendingBaseTilt = null;
+  var tiltTarget = { pitch: 0, roll: 0 };
+  var tiltUiAt = 0;
+
+  function updateTiltTarget() {
+    tiltTarget = { pitch: 0, roll: 0 };
+    if (document.getElementById('screen-main').classList.contains('active')) {
+      var b = loadBaseline()[currentSide];
+      if (b && b.tilt) tiltTarget = b.tilt;
+    }
+    updateTiltUi(true);
+  }
+
+  function updateTiltUi(force) {
+    var now = Date.now();
+    if (!force && now - tiltUiAt < 120) return;
+    tiltUiAt = now;
+    var parts = activeCameraParts();
+    document.querySelectorAll('.preview').forEach(function (pv) {
+      var guide = pv.querySelector('.face-guide');
+      var badge = pv.querySelector('.tilt-badge');
+      if (!guide || !badge) return;
+      if (!tilt.has || !parts || parts.preview !== pv) {
+        guide.classList.remove('level', 'tilted');
+        badge.classList.add('hidden');
+        return;
+      }
+      var dp = Math.round(Math.abs(tilt.pitch - tiltTarget.pitch));
+      var dr = Math.round(Math.abs(tilt.roll - tiltTarget.roll));
+      var ok = dp <= TILT_OK && dr <= TILT_OK;
+      guide.classList.toggle('level', ok);
+      guide.classList.toggle('tilted', !ok);
+      badge.classList.toggle('level', ok);
+      badge.classList.toggle('tilted', !ok);
+      badge.textContent = ok ? '수평 맞음 ✓' : '기울어짐 · 앞뒤 ' + dp + '° · 좌우 ' + dr + '°';
+      badge.classList.remove('hidden');
+    });
+  }
+
+  window.addEventListener('devicemotion', function (e) {
+    var g = e.accelerationIncludingGravity;
+    if (!g || g.x == null || g.y == null || g.z == null) return;
+    var pitch = Math.atan2(g.z, Math.abs(g.y) < 0.001 ? 0.001 : g.y) * 180 / Math.PI;
+    var roll = Math.atan2(g.x, Math.abs(g.y) < 0.001 ? 0.001 : g.y) * 180 / Math.PI;
+    if (!tilt.has) {
+      tilt.pitch = pitch; tilt.roll = roll; tilt.has = true;
+    } else {
+      // 손떨림에 숫자가 흔들리지 않게 부드럽게 따라가요
+      tilt.pitch += (pitch - tilt.pitch) * 0.2;
+      tilt.roll += (roll - tilt.roll) * 0.2;
+    }
+    updateTiltUi(false);
+  });
+
+  // 아이폰은 기울기 센서를 쓰려면 한 번 허락을 받아야 해요 (첫 터치 때 물어봐요)
+  document.addEventListener('click', function askMotion() {
+    document.removeEventListener('click', askMotion);
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+      DeviceMotionEvent.requestPermission().catch(function () {});
+    }
+  });
 
   lineLevel.addEventListener('input', function () {
     document.querySelectorAll('canvas.lines').forEach(function (c) {
